@@ -1,0 +1,1045 @@
+/* ---------------------------------------------------------------- theme */
+:root {
+  --bg: #0d0b0a;
+  --panel: rgba(24, 20, 17, 0.86);
+  --panel-border: rgba(255, 228, 190, 0.12);
+  --text: #ece5d8;
+  --muted: #a3988a;
+  --accent: #e2a865; /* warm torch light */
+  --danger: #e5533c;
+  --sq-light: #e2dacb;
+  --sq-dark: #8d7d69;
+
+  --board-size: 360px; /* set by the size slider */
+  /* The board never gets bigger than the window allows. */
+  --board-px: min(var(--board-size), calc(100vw - 48px), calc(100dvh - 240px)); /* room for the command box under it */
+
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: rgba(255, 240, 220, 0.08);
+  border: 1px solid rgba(255, 240, 220, 0.18);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover:not(:disabled) {
+  background: rgba(226, 168, 101, 0.22);
+  border-color: rgba(226, 168, 101, 0.6);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- 3D stage (full screen, behind the panels) */
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(ellipse at 55% 45%, #2b231c 0%, #15110e 55%, #080706 100%);
+}
+.stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none; /* every touch turns or zooms the camera (on a phone: see the end of this file) */
+}
+.stage-canvas:active {
+  cursor: grabbing;
+}
+.stage-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.stage-placeholder[hidden] {
+  display: none;
+}
+.stage-placeholder p {
+  margin: 4px;
+}
+.stage-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2.4rem;
+  letter-spacing: 0.08em;
+  color: rgba(236, 229, 216, 0.35);
+}
+
+/* Skip: bottom-centre of the free space between the floating panels */
+.skip-btn {
+  position: absolute;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: calc((var(--free-left, 0px) + 100% - var(--free-right, 0px)) / 2);
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(24, 20, 17, 0.82);
+  backdrop-filter: blur(6px);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.skip-btn[hidden] {
+  display: none;
+}
+.skip-btn kbd {
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 240, 220, 0.3);
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+/* Short notes ("Graphics lowered to ..."): top-centre of the free space, fading away by themselves */
+.stage-notes {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  left: calc((var(--free-left, 0px) + 100% - var(--free-right, 0px)) / 2);
+  translate: -50% 0;
+  z-index: 8;
+  width: max-content;
+  max-width: min(400px, calc(100% - 24px));
+  pointer-events: none;
+}
+.stage-note {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 0.86rem;
+  text-align: center;
+  background: rgba(24, 20, 17, 0.9);
+  border: 1px solid rgba(226, 168, 101, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  animation: note-in-out 7s ease both; /* 7 s: keep in step with NOTE_SECONDS in main.js */
+}
+@keyframes note-in-out {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  88% {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- floating panels */
+.panel {
+  position: fixed;
+  z-index: 10;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+/* (env(safe-area-inset-...): room for a phone's notch and rounded corners - 0 elsewhere) */
+.board-panel {
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.logo {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+.header-buttons {
+  display: flex;
+  gap: 6px;
+}
+/* The speaker shows sound waves when on, a cross when muted. */
+.mute-btn[aria-pressed='true'] .sound-on,
+.mute-btn[aria-pressed='false'] .sound-off {
+  display: none;
+}
+.mute-btn[aria-pressed='true'] {
+  color: var(--muted);
+}
+.icon-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+.board-panel.collapsed .panel-body {
+  display: none;
+}
+.board-panel.collapsed .collapse-btn svg {
+  transform: rotate(180deg);
+}
+.board-panel.collapsed {
+  min-width: 260px;
+}
+
+.size-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.size-row input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.turn-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-weight: 600;
+}
+.turn-indicator.check {
+  color: var(--danger);
+}
+.turn-indicator.over {
+  color: var(--accent);
+}
+.turn-dot,
+.side-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+.turn-dot.w,
+.side-dot.w {
+  background: #f4f0e6;
+}
+.turn-dot.b,
+.side-dot.b {
+  background: #1f1b18;
+}
+.turn-dot.draw {
+  background: linear-gradient(90deg, #f4f0e6 50%, #1f1b18 50%);
+}
+
+/* ---------------------------------------------------------------- command box (type or say a move) */
+.command-form {
+  display: flex;
+  gap: 6px;
+  width: var(--board-px);
+  margin-top: 8px;
+}
+.command-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: rgba(255, 240, 220, 0.06);
+  border: 1px solid rgba(255, 240, 220, 0.18);
+  border-radius: 8px;
+}
+.command-input::placeholder {
+  color: var(--muted);
+}
+.command-input.hearing {
+  /* the live transcript while you speak */
+  font-style: italic;
+  color: var(--accent);
+}
+.mic-btn {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+.mic-btn[aria-pressed='true'] {
+  color: #fff;
+  background: rgba(229, 83, 60, 0.55);
+  border-color: var(--danger);
+  animation: mic-pulse 1.2s ease-out infinite;
+}
+@keyframes mic-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(229, 83, 60, 0.6);
+  }
+  to {
+    box-shadow: 0 0 0 10px rgba(229, 83, 60, 0);
+  }
+}
+.command-feedback {
+  width: var(--board-px);
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+.command-message {
+  margin: 0;
+  min-height: 1.3em;
+  color: var(--muted);
+}
+.command-message[data-kind='played'],
+.command-message[data-kind='listening'] {
+  color: var(--accent);
+}
+.command-message[data-kind='question'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.command-message[data-kind='problem'] {
+  color: #f2a08c;
+}
+.command-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.command-options:not(:empty) {
+  margin-top: 6px;
+}
+.command-options button {
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+/* For screen readers only (the command box's label). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------------------------------------------------------------- 2D board */
+.board2d {
+  position: relative;
+  width: var(--board-px);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none; /* so dragging a piece on a phone doesn't scroll the page */
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 0 0 2px #3a2f26, 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.sq {
+  position: relative;
+}
+.sq.light {
+  background-color: var(--sq-light);
+}
+.sq.dark {
+  background-color: var(--sq-dark);
+}
+
+/* highlights are drawn in ::before (under the piece) */
+.sq::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sq.last-move::before {
+  background: rgba(226, 168, 101, 0.45);
+}
+.sq.selected::before {
+  background: rgba(118, 170, 96, 0.6);
+}
+.sq.in-check::before {
+  background: radial-gradient(circle, rgba(255, 70, 40, 0.95) 0%, rgba(230, 40, 25, 0.55) 40%, transparent 72%);
+}
+
+/* legal-move hints are drawn in ::after (over the piece) */
+.sq.target::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 30%;
+  height: 30%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(25, 20, 15, 0.3);
+  pointer-events: none;
+  z-index: 2;
+}
+.sq.target.capture::after {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(transparent 60%, rgba(25, 20, 15, 0.38) 62%);
+}
+.sq.drag-over {
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.75);
+}
+
+.sq .piece {
+  position: absolute;
+  inset: 3%;
+  z-index: 1;
+  pointer-events: none;
+}
+.sq .piece svg,
+.drag-ghost svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sq.movable {
+  cursor: grab;
+}
+.sq.target {
+  cursor: pointer;
+}
+.sq.drag-from .piece {
+  opacity: 0.3;
+}
+.board2d.locked .sq {
+  cursor: default;
+}
+
+.coord {
+  position: absolute;
+  z-index: 1;
+  font-size: max(9px, calc(var(--board-px) * 0.027));
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+.coord.rank {
+  top: 3px;
+  left: 3px;
+}
+.coord.file {
+  right: 3px;
+  bottom: 3px;
+}
+.sq.light .coord {
+  color: var(--sq-dark);
+}
+.sq.dark .coord {
+  color: var(--sq-light);
+}
+
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45));
+}
+
+/* promotion picker */
+.promo-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(10, 8, 7, 0.55);
+}
+.promo-strip {
+  position: absolute;
+  width: 12.5%;
+  display: flex;
+  flex-direction: column;
+  background: #efe9dd;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.promo-strip.upward {
+  flex-direction: column-reverse;
+}
+.promo-choice {
+  aspect-ratio: 1;
+  padding: 6%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.promo-choice:hover,
+.promo-choice:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+
+/* ---------------------------------------------------------------- game panel (right) */
+.game-panel {
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  width: 236px;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.captured {
+  display: grid;
+  gap: 6px;
+}
+.captured-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.captured-line .label {
+  flex: none;
+  width: 64px;
+}
+.captured-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 22px;
+}
+.cap-piece {
+  width: 20px;
+  height: 20px;
+  margin-right: -4px; /* overlap a little, like a pile */
+}
+.cap-piece svg {
+  width: 100%;
+  height: 100%;
+}
+.cap-piece.pop {
+  animation: cap-pop 0.5s ease-out;
+}
+@keyframes cap-pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.4);
+    opacity: 1;
+    filter: drop-shadow(0 0 4px var(--accent));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.cap-none {
+  font-style: italic;
+  opacity: 0.6;
+}
+
+.section-title {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.move-list {
+  flex: 1;
+  min-height: 80px;
+  max-height: 360px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+.move-list li {
+  display: grid;
+  grid-template-columns: 34px 1fr 1fr;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.move-list li:nth-child(even) {
+  background: rgba(255, 255, 255, 0.03);
+}
+.move-list .num {
+  color: var(--muted);
+}
+.move-list .last {
+  color: var(--accent);
+  font-weight: 700;
+}
+.move-list .empty {
+  display: block;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+.button-row button {
+  padding: 7px 4px;
+  font-size: 0.82rem;
+}
+
+/* online play (src/ui2d/OnlinePanel.js) */
+.online-panel {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--panel-border);
+  font-size: 0.82rem;
+}
+.online-panel[hidden] {
+  display: none;
+}
+.online-panel p {
+  margin: 0;
+}
+.online-start {
+  padding: 8px;
+  font-weight: 600;
+  color: #1b130b;
+  background: var(--accent);
+  border-color: transparent;
+}
+.online-start:disabled {
+  opacity: 0.6;
+}
+.online-hint,
+.online-seat {
+  color: var(--muted);
+}
+.online-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.online-title b {
+  letter-spacing: 0.15em;
+  color: var(--accent);
+}
+/* the connection light: green online, amber reconnecting, red gone */
+.online-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d9a441;
+  box-shadow: 0 0 6px currentColor;
+}
+.online-panel[data-status='online'] .online-dot {
+  background: #5fbf6a;
+}
+.online-panel[data-status='gone'] .online-dot {
+  background: var(--danger);
+}
+.online-turn {
+  font-weight: 600;
+}
+.online-turn.your-turn {
+  color: var(--accent);
+}
+.online-link {
+  display: flex;
+  gap: 4px;
+}
+.online-link[hidden],
+.online-ask[hidden] {
+  display: none;
+}
+.online-url {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+}
+.online-copy,
+.online-leave {
+  padding: 5px 8px;
+  font-size: 0.78rem;
+}
+.online-ask {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: rgba(226, 168, 101, 0.1);
+}
+.online-ask-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.online-allow {
+  color: #1b130b;
+  background: var(--accent);
+  border-color: transparent;
+}
+.online-message:empty {
+  display: none;
+}
+.online-message {
+  color: var(--muted);
+  font-style: italic;
+}
+.button-row button:disabled {
+  opacity: 0.45;
+}
+
+/* settings (a fold-out section at the bottom of the game panel) */
+.settings {
+  font-size: 0.85rem;
+}
+.settings summary {
+  padding: 4px 2px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.settings summary:hover {
+  color: var(--text);
+}
+.setting {
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.setting legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+/* three radio buttons styled as one segmented control */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.segmented label {
+  position: relative;
+}
+.segmented input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segmented span {
+  display: block;
+  padding: 5px 0;
+  text-align: center;
+  border: 1px solid rgba(255, 240, 220, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 240, 220, 0.06);
+}
+.segmented input:checked + span {
+  color: #fff;
+  border-color: var(--accent);
+  background: rgba(226, 168, 101, 0.3);
+}
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* on/off switches (a checkbox drawn as a sliding switch) */
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+.toggle input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid rgba(255, 240, 220, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 240, 220, 0.08);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.toggle input::before {
+  /* the knob */
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s, background 0.15s;
+}
+.toggle input:checked {
+  border-color: var(--accent);
+  background: rgba(226, 168, 101, 0.45);
+}
+.toggle input:checked::before {
+  transform: translateX(14px);
+  background: #fff;
+}
+
+/* ---------------------------------------------------------------- big messages over the 3D view */
+/* Both are centred in the free space between the floating panels (like Skip). */
+.check-banner {
+  position: absolute;
+  top: 14%;
+  left: calc((var(--free-left, 0px) + 100% - var(--free-right, 0px)) / 2);
+  translate: -50% 0; /* centring - separate from the animated transform */
+  z-index: 6;
+  pointer-events: none;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.4rem, 7vw, 4.6rem);
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  color: #ffd9c9;
+  text-shadow:
+    0 0 18px rgba(255, 60, 30, 0.95),
+    0 0 42px rgba(255, 42, 20, 0.7),
+    0 3px 2px rgba(0, 0, 0, 0.8);
+}
+.check-banner[hidden] {
+  display: none;
+}
+/* Slams in, holds, fades (1.9 s - keep in step with BANNER_SECONDS in overlays.js) */
+.check-banner.show {
+  animation: banner-in-out 1.9s ease-out both;
+}
+@keyframes banner-in-out {
+  0% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(0.94);
+  }
+  20% {
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.02);
+  }
+}
+
+.victory-card {
+  position: absolute;
+  top: 50%;
+  left: calc((var(--free-left, 0px) + 100% - var(--free-right, 0px)) / 2);
+  translate: -50% -50%;
+  z-index: 7;
+  width: min(330px, calc(100% - 32px));
+  padding: 22px 24px 20px;
+  text-align: center;
+  background: rgba(24, 20, 17, 0.9);
+  border: 1px solid rgba(226, 168, 101, 0.55);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    0 20px 60px rgba(0, 0, 0, 0.7),
+    0 0 80px rgba(226, 168, 101, 0.18);
+  backdrop-filter: blur(8px);
+  animation: victory-in 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.victory-card[hidden] {
+  display: none;
+}
+.victory-card:focus {
+  outline: none; /* it gets focus only so screen readers read it out */
+}
+@keyframes victory-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.9);
+  }
+}
+.victory-crest {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 6px;
+  filter: drop-shadow(0 0 14px rgba(226, 168, 101, 0.55));
+}
+.victory-crest svg {
+  width: 100%;
+  height: 100%;
+}
+.victory-title {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.victory-winner {
+  margin: 4px 0 18px;
+  font-size: 1.15rem;
+}
+.victory-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.victory-buttons button {
+  padding: 8px 14px;
+}
+.victory-new {
+  border-color: rgba(226, 168, 101, 0.6);
+  background: rgba(226, 168, 101, 0.22);
+}
+
+/* Less movement for people who ask for it in their system settings. */
+@media (prefers-reduced-motion: reduce) {
+  .check-banner.show {
+    animation-name: banner-fade;
+  }
+  .victory-card,
+  .cap-piece.pop,
+  .mic-btn[aria-pressed='true'] {
+    animation: none;
+  }
+}
+@keyframes banner-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  75% {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- phone (portrait): board on top, 3D below */
+@media (max-width: 700px) and (orientation: portrait) {
+  :root {
+    --board-px: calc(100vw - 38px);
+  }
+  html,
+  body {
+    height: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body {
+    /* keep everything clear of the notch and the rounded corners */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .panel {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    margin: 8px;
+  }
+  .size-row {
+    display: none; /* the board always fills the phone's width */
+  }
+  .stage {
+    position: relative;
+    /* The rest of the first screen, under the board panel (main.js measures it),
+       so the board and the 3D view are both in sight without scrolling. */
+    height: max(240px, calc(100svh - var(--board-panel-h, 0px) - 16px - env(safe-area-inset-top)));
+  }
+  .stage-canvas {
+    /* A finger moving up or down scrolls the page; sideways, it turns the camera.
+       Two fingers zoom (pinch) and tilt. */
+    touch-action: pan-y;
+  }
+  .stage-notes {
+    top: 12px;
+  }
+  .game-panel {
+    width: auto;
+    max-height: none;
+  }
+  .move-list {
+    max-height: 30vh;
+  }
+}
+
+/* Settings > Opponent (OpponentSettings.js): the computer's rows only show when playing it. */
+#opponent-settings[hidden],
+#opponent-settings .setting[hidden] {
+  display: none;
+}
+.segmented.two {
+  grid-template-columns: repeat(2, 1fr);
+}

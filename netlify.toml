@@ -1,0 +1,17 @@
+# How Netlify builds and publishes Stone Clash.
+# (Netlify reads this file when the site is deployed from this folder or from a Git repository.)
+
+[build]
+  command = "npm run build" # Vite builds the site into dist/
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22" # Vite 8 needs Node 20.19+ or 22.12+
+
+# The files in dist/assets have a fingerprint in their names (like index-B3x9QfaK.js)
+# that changes whenever their content changes - so browsers may keep them for good.
+# (index.html itself is never cached like this: it always points to the newest files.)
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

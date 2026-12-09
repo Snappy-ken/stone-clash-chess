@@ -1,0 +1,19 @@
+# How Render runs Stone Clash online (a "Blueprint").
+# Render reads this file from the GitHub repository: New > Blueprint > pick the repo.
+#
+# Unlike Netlify (files only), Render runs our Node.js server all the time, so
+# the WebSockets for online play work. The server also serves the game itself,
+# so the whole thing is one address: https://<name>.onrender.com
+services:
+  - type: web
+    name: stone-clash
+    runtime: node
+    plan: free # sleeps after 15 minutes with no visitors; the first visit then takes ~1 minute to wake it
+    # --include=dev: Vite (a dev dependency) is needed to build the game.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server/index.js # listens on $PORT, which Render sets
+    healthCheckPath: /api/health
+    autoDeploy: true # a new deploy on every push to GitHub
+    envVars:
+      - key: NODE_VERSION
+        value: "22" # Vite 8 needs Node 20.19+ or 22.12+

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#110e0c" />
+    <meta name="description" content="Stone Clash - living chess for two players, on one device or online." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Stone Clash</title>
+  </head>
+  <body>
+    <!-- Left panel: the 2D board (main control) -->
+    <aside id="board-panel" class="panel board-panel" aria-label="Board panel">
+      <header class="panel-header">
+        <h1 class="logo">Stone Clash</h1>
+        <div class="header-buttons">
+          <!-- Mute: the same setting as Settings > Sound. aria-pressed="true" = muted. -->
+          <button id="mute-btn" class="icon-btn mute-btn" type="button" aria-label="Mute sound" aria-pressed="false" title="Mute sound">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+              <path class="sound-on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a7.8 7.8 0 0 1 0 11" />
+              <path class="sound-off" d="M16 9.5l5 5M21 9.5l-5 5" />
+            </svg>
+          </button>
+          <button id="collapse-btn" class="icon-btn collapse-btn" type="button" aria-expanded="true" aria-controls="board-panel-body" title="Hide board">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="board-panel-body" class="panel-body">
+        <div id="board2d"></div>
+        <label class="size-row">
+          <span>Board size</span>
+          <input id="board-size" type="range" min="220" max="640" step="10" />
+        </label>
+      </div>
+
+      <div id="turn-indicator" class="turn-indicator" role="status" aria-live="polite"></div>
+
+      <!-- Type or say a move. Both go through the same parser (src/voice/parser.js) and controller.tryMove(). -->
+      <form id="command-form" class="command-form" autocomplete="off">
+        <!-- Shown only where the browser can do speech recognition (see CommandBox.js). -->
+        <button id="mic-btn" class="icon-btn mic-btn" type="button" aria-label="Say a move (M)" aria-pressed="false" title="Say a move (M)" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
+          </svg>
+        </button>
+        <label class="visually-hidden" for="command-input">Type a move</label>
+        <input id="command-input" class="command-input" type="text" placeholder="Type a move: Nf3, knight to f3..." autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" />
+      </form>
+      <div class="command-feedback">
+        <p id="command-message" class="command-message" role="status" aria-live="polite"></p>
+        <div id="command-options" class="command-options"></div>
+      </div>
+    </aside>
+
+    <!-- The 3D "movie" fills the screen behind the panels. Watch-only: drag to orbit, scroll to zoom. -->
+    <main id="stage" class="stage" aria-label="3D view">
+      <!-- Covers the 3D view while it loads (and while it is rebuilt for new graphics). -->
+      <div id="stage-placeholder" class="stage-placeholder">
+        <p class="stage-title">Stone Clash</p>
+        <p id="stage-status">Carving the pieces...</p>
+      </div>
+      <!-- Shown only while a move is playing in 3D (new moves wait until it ends). -->
+      <button id="skip-btn" class="skip-btn" type="button" hidden>Skip <kbd>Space</kbd></button>
+
+      <!-- Short notes, like "Graphics lowered to Medium...". Each one fades away by itself. -->
+      <div id="stage-notes" class="stage-notes" role="status" aria-live="polite"></div>
+
+      <!-- "Check!" - flashes up for a moment. (Screen readers hear it from the turn indicator instead.) -->
+      <div id="check-banner" class="check-banner" aria-hidden="true" hidden>Check!</div>
+
+      <!-- After checkmate. Keep looking just closes it, to look at the final position. -->
+      <section id="victory-card" class="victory-card" role="dialog" aria-labelledby="victory-title" aria-describedby="victory-winner" tabindex="-1" hidden>
+        <div class="victory-crest" aria-hidden="true"></div>
+        <h2 id="victory-title" class="victory-title">Checkmate</h2>
+        <p id="victory-winner" class="victory-winner"></p>
+        <div class="victory-buttons">
+          <button class="victory-new" type="button">New game</button>
+          <button class="victory-close" type="button">Keep looking</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right panel: captured pieces, move list, game buttons -->
+    <aside id="game-panel" class="panel game-panel" aria-label="Game panel">
+      <!-- Online play (src/ui2d/OnlinePanel.js fills it in). Hidden when there is no server, e.g. on Netlify. -->
+      <section id="online-panel" class="online-panel" aria-label="Online play" hidden></section>
+
+      <section class="captured" aria-label="Captured pieces">
+        <div class="captured-line"><span class="side-dot w"></span><span class="label">White took</span><span id="captured-by-w" class="captured-row"></span></div>
+        <div class="captured-line"><span class="side-dot b"></span><span class="label">Black took</span><span id="captured-by-b" class="captured-row"></span></div>
+      </section>
+
+      <h2 class="section-title">Moves</h2>
+      <ol id="move-list" class="move-list" aria-label="Move list"></ol>
+
+      <div class="button-row">
+        <button id="undo-btn" type="button">Undo</button>
+        <button id="new-btn" type="button">New game</button>
+        <button id="flip-btn" type="button">Flip board</button>
+      </div>
+
+      <details class="settings">
+        <summary>Settings</summary>
+        <!-- Play a friend on this screen, or the computer (src/ai/). Hidden in an online room. -->
+        <div id="opponent-settings">
+          <fieldset class="setting">
+            <legend>Opponent</legend>
+            <div class="segmented two">
+              <label><input type="radio" name="opponent" value="friend" /><span>A friend</span></label>
+              <label><input type="radio" name="opponent" value="computer" /><span>The computer</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="setting computer-only">
+            <legend>You play</legend>
+            <div class="segmented">
+              <label><input type="radio" name="you-play" value="w" /><span>White</span></label>
+              <label><input type="radio" name="you-play" value="b" /><span>Black</span></label>
+              <label><input type="radio" name="you-play" value="either" /><span>Either</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="setting computer-only">
+            <legend>Level</legend>
+            <div class="segmented">
+              <label><input type="radio" name="level" value="easy" /><span>Easy</span></label>
+              <label><input type="radio" name="level" value="medium" /><span>Medium</span></label>
+              <label><input type="radio" name="level" value="hard" /><span>Hard</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <!-- Picked for this device on the first visit. Changing it rebuilds the 3D view (about a second). -->
+        <fieldset class="setting">
+          <legend>Graphics</legend>
+          <div class="segmented">
+            <label><input type="radio" name="quality" value="low" /><span>Low</span></label>
+            <label><input type="radio" name="quality" value="medium" /><span>Medium</span></label>
+            <label><input type="radio" name="quality" value="high" /><span>High</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="setting">
+          <legend>Animation speed</legend>
+          <div class="segmented">
+            <label><input type="radio" name="anim-speed" value="1" /><span>1x</span></label>
+            <label><input type="radio" name="anim-speed" value="1.5" /><span>1.5x</span></label>
+            <label><input type="radio" name="anim-speed" value="2" /><span>2x</span></label>
+          </div>
+        </fieldset>
+        <!-- Off: the camera stays where you put it (no close-ups or slow motion). -->
+        <label class="toggle">
+          <span>Cinematic camera</span>
+          <input id="cinematic-toggle" type="checkbox" role="switch" />
+        </label>
+        <label class="toggle">
+          <span>Sound</span>
+          <input id="sound-toggle" type="checkbox" role="switch" />
+        </label>
+      </details>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
